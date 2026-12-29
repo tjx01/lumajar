@@ -36,6 +36,26 @@ jobs:
           LUMAJAR_OPENAPI_SPEC: /tmp/immich-openapi-specs.json
         run: go test ./...
 
+  web-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Verify headless Chrome and fetch OpenAPI baseline (v4.0.1)
+        run: |
+          google-chrome --version
+          curl -fsSL -o /tmp/immich-openapi-specs.json \
+            https://raw.githubusercontent.com/immich-app/immich/v4.0.1/open-api/immich-openapi-specs.json
+
+      - name: Run full headless Chrome Web E2E suite
+        env:
+          LUMAJAR_OPENAPI_SPEC: /tmp/immich-openapi-specs.json
+        run: go test -tags=e2e -timeout=10m ./e2e/...
+
   cross-build:
     runs-on: ubuntu-latest
     strategy:

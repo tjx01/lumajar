@@ -34,8 +34,47 @@ type TestEnv struct {
 	Config    config.Config
 	Validator *OpenAPIValidator
 
-	mu  sync.Mutex
-	now time.Time
+	mu         sync.Mutex
+	now        time.Time
+	server5xx  []string
+	mutations  []string
+	allow5xx   bool
+}
+
+type statusCaptureWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusCaptureWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusCaptureWriter) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *statusCaptureWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *statusCaptureWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if h, ok := w.ResponseWriter.(http.Hijacker); ok {
+		return h.Hijack()
+	}
+	return nil, nil, errors.New("hijack not supported")
+}
+
+func (w *statusCaptureWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 type TestEnvOptions struct {
@@ -106,6 +145,24 @@ func NewTestEnv(t *testing.T, opts TestEnvOptions) *TestEnv {
 		t.Fatalf("listen: %v", err)
 	}
 	httpSrv := srv.NewHTTPServer()
+	origHandler := httpSrv.Handler
+	httpSrv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusCaptureWriter{ResponseWriter: w}
+		origHandler.ServeHTTP(rec, r)
+		code := rec.status
+		if code == 0 {
+			code = http.StatusOK
+		}
+		if code >= 500 {
+			env.record5xx(fmt.Sprintf("%s %s -> %d", r.Method, r.URL.RequestURI(), code))
+		}
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+			if strings.HasPrefix(r.URL.Path, "/api/") && !isReadOnlyPostPath(r.Method, r.URL.Path) {
+				env.recordMutation(fmt.Sprintf("%s %s -> %d", r.Method, r.URL.Path, code))
+			}
+		}
+	})
 	go func() {
 		_ = httpSrv.Serve(ln)
 	}()
@@ -117,8 +174,65 @@ func NewTestEnv(t *testing.T, opts TestEnvOptions) *TestEnv {
 		_ = httpSrv.Shutdown(ctx)
 		srv.Close()
 		_ = store.Close()
+		if errs := env.Server5xx(); len(errs) > 0 && !env.is5xxAllowed() {
+			t.Errorf("unexpected HTTP 5xx server response(s) (%d):\n%s", len(errs), strings.Join(errs, "\n"))
+		}
 	})
 	return env
+}
+
+func isReadOnlyPostPath(method, path string) bool {
+	if method != http.MethodPost {
+		return false
+	}
+	return path == "/api/tags/assets/search" ||
+		path == "/api/sync/stream" ||
+		path == "/api/download/info" ||
+		strings.HasPrefix(path, "/api/search/")
+}
+
+func (e *TestEnv) record5xx(entry string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.server5xx = append(e.server5xx, entry)
+}
+
+func (e *TestEnv) recordMutation(entry string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.mutations = append(e.mutations, entry)
+}
+
+func (e *TestEnv) is5xxAllowed() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.allow5xx
+}
+
+func (e *TestEnv) Server5xx() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]string, len(e.server5xx))
+	copy(out, e.server5xx)
+	return out
+}
+
+// MutationsSince returns API write requests (POST/PUT/PATCH/DELETE under /api/) recorded since index start.
+func (e *TestEnv) MutationsSince(start int) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if start < 0 || start >= len(e.mutations) {
+		return nil
+	}
+	out := make([]string, len(e.mutations)-start)
+	copy(out, e.mutations[start:])
+	return out
+}
+
+func (e *TestEnv) MutationMark() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.mutations)
 }
 
 func (e *TestEnv) Now() time.Time {

@@ -21,24 +21,35 @@ type Browser struct {
 	ExecPath string
 	UserDir  string
 
-	mu   sync.Mutex
-	logs []string
+	mu              sync.Mutex
+	logs            []string
+	exceptions      []string
+	consoleErrors   []string
+	allowExceptions bool
 }
 
 // FindBrowserExecutable locates Chrome or Edge on the host machine.
 func FindBrowserExecutable() (string, error) {
+	if envBin := strings.TrimSpace(os.Getenv("CHROME_PATH")); envBin != "" {
+		if _, err := os.Stat(envBin); err == nil {
+			return envBin, nil
+		}
+	}
 	candidates := []string{
 		`C:\Program Files\Google\Chrome\Application\chrome.exe`,
 		`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
 		`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
 		`C:\Program Files\Microsoft\Edge\Application\msedge.exe`,
+		`/usr/bin/google-chrome`,
+		`/usr/bin/chromium`,
+		`/usr/bin/chromium-browser`,
 	}
 	for _, p := range candidates {
 		if _, err := os.Stat(p); err == nil {
 			return p, nil
 		}
 	}
-	for _, bin := range []string{"google-chrome", "chromium", "msedge"} {
+	for _, bin := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "msedge"} {
 		if p, err := exec.LookPath(bin); err == nil {
 			return p, nil
 		}
@@ -90,23 +101,32 @@ func StartBrowser(t *testing.T) *Browser {
 			if err != nil {
 				return
 			}
-			if m.Type == chromedp.ConsoleError || m.Type == chromedp.ConsoleWarning || m.Type == chromedp.ConsoleException {
-				b.appendLog(fmt.Sprintf("[console.%s] %s", m.Type, m.Text))
+			switch m.Type {
+			case chromedp.ConsoleException:
+				b.appendException(fmt.Sprintf("[console.exception] %s", m.Text))
+			case chromedp.ConsoleError:
+				b.appendConsoleError(fmt.Sprintf("[console.error] %s", m.Text))
+			case chromedp.ConsoleWarning:
+				b.appendLog(fmt.Sprintf("[console.warning] %s", m.Text))
 			}
 		}
 	}()
 
 	t.Cleanup(func() {
+		cancelTimeout()
+		<-done
+		cancelCtx()
+		cancelAlloc()
+
+		if ex := b.Exceptions(); len(ex) > 0 && !b.isExceptionsAllowed() {
+			t.Errorf("unexpected uncaught browser JS exception(s) (%d):\n%s", len(ex), strings.Join(ex, "\n"))
+		}
 		if t.Failed() {
 			logs := b.Logs()
 			if len(logs) > 0 {
 				t.Logf("browser console/exception logs (%d):\n%s", len(logs), strings.Join(logs, "\n"))
 			}
 		}
-		cancelTimeout()
-		<-done
-		cancelCtx()
-		cancelAlloc()
 	})
 	return b
 }
@@ -117,12 +137,66 @@ func (b *Browser) appendLog(entry string) {
 	b.logs = append(b.logs, entry)
 }
 
+func (b *Browser) appendException(entry string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.logs = append(b.logs, entry)
+	b.exceptions = append(b.exceptions, entry)
+}
+
+func (b *Browser) appendConsoleError(entry string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.logs = append(b.logs, entry)
+	b.consoleErrors = append(b.consoleErrors, entry)
+}
+
+func (b *Browser) isExceptionsAllowed() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.allowExceptions
+}
+
 func (b *Browser) Logs() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	out := make([]string, len(b.logs))
 	copy(out, b.logs)
 	return out
+}
+
+func (b *Browser) Exceptions() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]string, len(b.exceptions))
+	copy(out, b.exceptions)
+	return out
+}
+
+func (b *Browser) ConsoleErrors() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]string, len(b.consoleErrors))
+	copy(out, b.consoleErrors)
+	return out
+}
+
+// ResetConsoleErrors clears accumulated console.error entries (e.g. expected pre-login 401 probe).
+func (b *Browser) ResetConsoleErrors() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.consoleErrors = nil
+}
+
+// AssertClean verifies that no uncaught JS exceptions or console.error entries occurred so far.
+func (b *Browser) AssertClean(t *testing.T) {
+	t.Helper()
+	if ex := b.Exceptions(); len(ex) > 0 {
+		t.Fatalf("unexpected browser JS exceptions (%d):\n%s", len(ex), strings.Join(ex, "\n"))
+	}
+	if errs := b.ConsoleErrors(); len(errs) > 0 {
+		t.Fatalf("unexpected browser console.error (%d):\n%s", len(errs), strings.Join(errs, "\n"))
+	}
 }
 
 // WaitUntil polls fn until it returns true or timeout expires.
