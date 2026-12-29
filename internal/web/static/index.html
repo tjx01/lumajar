@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <title>LumaJar</title>
+  <link rel="icon" type="image/svg+xml" href="/web-assets/favicon.svg">
+  <link rel="stylesheet" href="/web-assets/app.css">
+  <link rel="modulepreload" href="/web-assets/app.js">
+  <link rel="modulepreload" href="/web-assets/api.js">
+  <link rel="modulepreload" href="/web-assets/utils.js">
+  <link rel="modulepreload" href="/web-assets/theme.js">
+  <link rel="modulepreload" href="/web-assets/icons.js">
+  <link rel="modulepreload" href="/web-assets/library.js">
+  <link rel="modulepreload" href="/web-assets/grid.js">
+  <link rel="modulepreload" href="/web-assets/timeline.js">
+  <link rel="modulepreload" href="/web-assets/memories.js">
+  <link rel="modulepreload" href="/web-assets/upload.js">
+  <link rel="modulepreload" href="/web-assets/selection-bar.js">
+</head>
+<body>
+  <!-- Auth loading state prevents flash of login screen when session cookie is valid -->
+  <div id="boot-view" class="boot-view" aria-live="polite">
+    <div class="boot-spinner" aria-hidden="true"></div>
+    <span class="sr-only">正在加载…</span>
+  </div>
+
+  <!-- Login view -->
+  <main id="login-view" class="login-view" hidden>
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="/web-assets/favicon.svg" alt="" width="44" height="44" class="brand-logo">
+        <div>
+          <h1 class="login-title">LumaJar</h1>
+          <p class="login-subtitle">私有照片备份与浏览</p>
+        </div>
+      </div>
+
+      <form id="login-form" class="login-form" novalidate>
+        <div class="field">
+          <label for="login-email">邮箱</label>
+          <input id="login-email" name="email" type="email" autocomplete="username" inputmode="email" required placeholder="you@example.com">
+        </div>
+        <div class="field">
+          <label for="login-password">密码</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="输入密码">
+        </div>
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+        <button id="login-submit" type="submit" class="btn btn-primary btn-block">登录</button>
+      </form>
+      <div id="login-passkey-section" class="login-passkey-section" hidden>
+        <div class="login-divider" aria-hidden="true"><span>或</span></div>
+        <button id="login-passkey-btn" type="button" class="btn btn-ghost btn-block"></button>
+      </div>
+    </div>
+    <button type="button" class="theme-toggle login-theme-toggle" data-theme-toggle aria-label="切换深浅主题"></button>
+  </main>
+
+  <!-- First-run admin setup view -->
+  <main id="setup-view" class="login-view" hidden>
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="/web-assets/favicon.svg" alt="" width="44" height="44" class="brand-logo">
+        <div>
+          <h1 class="login-title">初始化 LumaJar</h1>
+          <p class="login-subtitle">首次启动，创建管理员账户</p>
+        </div>
+      </div>
+
+      <form id="setup-form" class="login-form">
+        <div class="field">
+          <label for="setup-email">管理员邮箱</label>
+          <span id="setup-email-hint" class="field-hint">格式：you@example.com</span>
+          <input id="setup-email" name="email" type="email" autocomplete="username" inputmode="email" spellcheck="false" enterkeyhint="next" aria-describedby="setup-email-hint" data-error="setup-email-error" required placeholder="admin@example.com">
+          <p id="setup-email-error" class="field-error">请输入有效的邮箱地址。</p>
+        </div>
+        <div class="field">
+          <label for="setup-name">显示名称（可选）</label>
+          <input id="setup-name" name="name" type="text" autocomplete="name" enterkeyhint="next" placeholder="管理员">
+        </div>
+        <div class="field">
+          <label for="setup-password">管理员密码</label>
+          <span id="setup-password-hint" class="field-hint">至少 8 位字符，支持粘贴密码</span>
+          <div class="password-input-wrap">
+            <input id="setup-password" name="password" type="password" autocomplete="new-password" minlength="8" enterkeyhint="done" aria-describedby="setup-password-hint" data-error="setup-password-error" required placeholder="输入新密码">
+            <button id="setup-password-toggle" type="button" class="icon-btn password-toggle-btn" aria-pressed="false" aria-label="显示密码"></button>
+          </div>
+          <p id="setup-password-error" class="field-error">密码长度至少为 8 位字符。</p>
+        </div>
+        <p id="setup-error" class="form-error" role="alert" hidden></p>
+        <button id="setup-submit" type="submit" class="btn btn-primary btn-block">创建管理员并进入</button>
+      </form>
+    </div>
+    <button type="button" class="theme-toggle login-theme-toggle" data-theme-toggle aria-label="切换深浅主题"></button>
+  </main>
+
+  <!-- Main authenticated shell -->
+  <div id="app-shell" class="app-shell" hidden>
+    <aside id="nav-drawer" class="sidebar" aria-label="主导航">
+      <div class="sidebar-scroller">
+        <div class="sidebar-sheet">
+          <div class="sidebar-brand">
+            <a href="/photos" class="brand-link" data-nav="/photos">
+              <img src="/web-assets/favicon.svg" alt="" width="30" height="30" class="brand-logo">
+              <span class="brand-name">LumaJar</span>
+            </a>
+            <button id="drawer-close" type="button" class="icon-btn mobile-only" aria-label="关闭菜单" autofocus></button>
+          </div>
+
+          <nav class="sidebar-nav" aria-label="页面导航">
+            <a href="/photos" class="nav-item" data-nav="/photos">
+              <span class="nav-icon" data-icon="photos" aria-hidden="true"></span>
+              <span>照片</span>
+            </a>
+            <a href="/favorites" class="nav-item" data-nav="/favorites">
+              <span class="nav-icon" data-icon="heart" aria-hidden="true"></span>
+              <span>收藏</span>
+            </a>
+            <a href="/albums" class="nav-item" data-nav="/albums">
+              <span class="nav-icon" data-icon="albums" aria-hidden="true"></span>
+              <span>相册</span>
+            </a>
+            <a href="/tags" class="nav-item" data-nav="/tags">
+              <span class="nav-icon" data-icon="tag" aria-hidden="true"></span>
+              <span>标签</span>
+            </a>
+            <a href="/places" class="nav-item" data-nav="/places">
+              <span class="nav-icon" data-icon="mapPin" aria-hidden="true"></span>
+              <span>地点</span>
+            </a>
+            <a href="/map" class="nav-item" data-nav="/map" id="nav-map" hidden>
+              <span class="nav-icon" data-icon="map" aria-hidden="true"></span>
+              <span>地图</span>
+            </a>
+            <a href="/folders" class="nav-item" data-nav="/folders">
+              <span class="nav-icon" data-icon="folder" aria-hidden="true"></span>
+              <span>文件夹</span>
+            </a>
+            <a href="/shared-links" class="nav-item" data-nav="/shared-links">
+              <span class="nav-icon" data-icon="share" aria-hidden="true"></span>
+              <span>分享</span>
+            </a>
+            <a href="/archive" class="nav-item" data-nav="/archive">
+              <span class="nav-icon" data-icon="archive" aria-hidden="true"></span>
+              <span>归档</span>
+            </a>
+            <a href="/locked" class="nav-item" data-nav="/locked" id="nav-locked">
+              <span class="nav-icon" data-icon="lock" aria-hidden="true"></span>
+              <span>锁定文件夹</span>
+            </a>
+            <a href="/trash" class="nav-item" data-nav="/trash">
+              <span class="nav-icon" data-icon="trash" aria-hidden="true"></span>
+              <span>回收站</span>
+            </a>
+            <a href="/admin" class="nav-item" data-nav="/admin" id="nav-admin">
+              <span class="nav-icon" data-icon="settings" aria-hidden="true"></span>
+              <span>管理</span>
+            </a>
+          </nav>
+
+          <div class="sidebar-footer">
+            <div class="storage-card" id="storage-card" hidden>
+              <div class="storage-header">
+                <span class="storage-label">存储空间</span>
+                <span class="storage-pct" id="storage-pct">—</span>
+              </div>
+              <progress id="storage-progress" class="storage-progress" max="100" value="0"></progress>
+              <div class="storage-detail" id="storage-detail">—</div>
+            </div>
+
+            <div class="user-row">
+              <div class="user-avatar" id="user-avatar" aria-hidden="true">U</div>
+              <div class="user-meta">
+                <div class="user-name" id="user-name">—</div>
+                <div class="user-email" id="user-email">—</div>
+              </div>
+              <button id="logout-btn" type="button" class="icon-btn" title="退出登录" aria-label="退出登录"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar" id="topbar">
+        <div class="topbar-default" id="topbar-default">
+          <div class="topbar-left">
+            <button id="drawer-open" type="button" class="icon-btn mobile-only" aria-label="打开菜单" aria-expanded="false" aria-controls="nav-drawer"></button>
+            <button id="album-back-btn" type="button" class="icon-btn" aria-label="返回相册列表" title="返回相册列表" hidden></button>
+            <button id="tag-back-btn" type="button" class="icon-btn" aria-label="返回标签列表" title="返回标签列表" hidden></button>
+            <h1 id="page-title" class="page-title">照片</h1>
+            <span id="page-count" class="page-count" aria-live="polite"></span>
+          </div>
+          <search class="topbar-search-wrap" aria-label="全局搜索">
+            <form id="global-search-form" class="topbar-search-form" action="/search" method="GET">
+              <label for="global-search-input" class="sr-only">搜索文件名</label>
+              <input id="global-search-input" name="q" type="search" class="topbar-search-input" placeholder="搜索文件名…" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
+              <button id="global-search-submit" type="submit" class="icon-btn topbar-search-btn" aria-label="搜索" title="搜索"></button>
+              <button id="global-search-filter-btn" type="button" class="icon-btn topbar-search-btn" aria-label="展开筛选条件" aria-expanded="false" aria-controls="search-filter-panel" title="筛选条件"></button>
+            </form>
+          </search>
+          <div class="topbar-right">
+            <input id="upload-file-input" type="file" multiple accept="image/*,video/*,.heic,.heif,.mov,.m4v,.jxl,.avif,.webp,.jpg,.jpeg,.png,.gif,.mp4,.mkv,.webm" hidden>
+            <button id="upload-btn" type="button" class="btn btn-primary btn-sm" hidden>上传</button>
+            <button id="new-album-btn" type="button" class="btn btn-primary btn-sm" hidden>新建相册</button>
+            <button id="album-add-photos-btn" type="button" class="btn btn-primary btn-sm" hidden>添加照片</button>
+            <button id="album-map-btn" type="button" class="btn btn-ghost btn-sm" hidden>相册足迹</button>
+            <button id="album-share-btn" type="button" class="btn btn-ghost btn-sm" hidden>分享</button>
+            <button id="album-download-btn" type="button" class="btn btn-ghost btn-sm" hidden>打包下载</button>
+            <button id="album-edit-btn" type="button" class="btn btn-ghost btn-sm" hidden>编辑</button>
+            <button id="album-delete-btn" type="button" class="btn btn-danger btn-sm" hidden>删除相册</button>
+            <button id="tag-edit-btn" type="button" class="btn btn-ghost btn-sm" hidden>编辑标签</button>
+            <button id="tag-delete-btn" type="button" class="btn btn-danger btn-sm" hidden>删除标签</button>
+            <button id="empty-trash-btn" type="button" class="btn btn-danger btn-sm" hidden>清空回收站</button>
+            <button id="locked-now-btn" type="button" class="btn btn-ghost btn-sm" hidden>立即锁定</button>
+            <button id="select-mode-btn" type="button" class="btn btn-ghost btn-sm" hidden>选择</button>
+            <button type="button" class="icon-btn theme-toggle" data-theme-toggle aria-label="切换深浅主题"></button>
+          </div>
+        </div>
+
+        <div class="topbar-selection" id="topbar-selection" hidden>
+          <div class="topbar-left">
+            <button id="selection-clear-btn" type="button" class="icon-btn" aria-label="取消选择"></button>
+            <span id="selection-count" class="selection-count">已选 0 项</span>
+          </div>
+          <div class="topbar-right selection-actions">
+            <button id="selection-fav-btn" type="button" class="btn btn-ghost btn-sm"></button>
+            <button id="selection-unfav-btn" type="button" class="btn btn-ghost btn-sm"></button>
+            <button id="selection-archive-btn" type="button" class="btn btn-ghost btn-sm"></button>
+            <button id="selection-unarchive-btn" type="button" class="btn btn-ghost btn-sm" hidden></button>
+            <button id="selection-lock-btn" type="button" class="btn btn-ghost btn-sm"></button>
+            <button id="selection-unlock-btn" type="button" class="btn btn-ghost btn-sm" hidden></button>
+            <button id="selection-add-album-btn" type="button" class="btn btn-ghost btn-sm"></button>
+            <button id="selection-tag-btn" type="button" class="btn btn-ghost btn-sm"></button>
+            <button id="selection-stack-btn" type="button" class="btn btn-ghost btn-sm"></button>
+            <button id="selection-share-btn" type="button" class="btn btn-ghost btn-sm"></button>
+            <button id="selection-download-btn" type="button" class="btn btn-ghost btn-sm"></button>
+            <button id="selection-set-cover-btn" type="button" class="btn btn-ghost btn-sm" hidden></button>
+            <button id="selection-remove-album-btn" type="button" class="btn btn-ghost btn-sm" hidden></button>
+            <button id="selection-restore-btn" type="button" class="btn btn-ghost btn-sm" hidden></button>
+            <button id="selection-delete-btn" type="button" class="btn btn-danger btn-sm"></button>
+          </div>
+        </div>
+      </header>
+
+      <main id="view-root" class="view-root">
+        <section id="memories-strip-root" class="memories-strip" aria-roledescription="carousel" aria-label="往年今日" hidden></section>
+        <section id="timeline-photos-root" class="timeline-root" hidden></section>
+        <section id="timeline-favorites-root" class="timeline-root" hidden></section>
+        <section id="albums-root" class="albums-root" hidden></section>
+        <div id="album-detail-header" class="album-detail-header" hidden></div>
+        <section id="timeline-album-root" class="timeline-root" hidden></section>
+        <section id="tags-root" class="tags-root" hidden></section>
+        <div id="tag-detail-header" class="tag-detail-header" hidden></div>
+        <section id="timeline-tag-root" class="timeline-root" hidden></section>
+        <section id="places-root" class="places-root" hidden></section>
+        <section id="map-root" class="map-root" hidden></section>
+        <section id="folders-root" class="folders-root" hidden></section>
+        <section id="shared-links-root" class="shared-links-root" hidden></section>
+        <section id="timeline-archive-root" class="timeline-root" hidden></section>
+        <section id="locked-root" class="locked-root" hidden>
+          <div id="locked-gate-root" class="locked-gate-root"></div>
+          <section id="timeline-locked-root" class="timeline-root" hidden></section>
+        </section>
+        <section id="search-root" class="search-root" hidden></section>
+        <section id="timeline-trash-root" class="timeline-root" hidden></section>
+        <section id="admin-root" class="admin-root" hidden></section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Full-screen lightbox mount point (for T4) -->
+  <div id="viewer-root" class="viewer-root" hidden></div>
+
+  <!-- Native modal dialog for destructive confirmations -->
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
+    <h1 id="confirm-title" class="dialog-title">确认操作</h1>
+    <p id="confirm-message" class="dialog-message"></p>
+    <form method="dialog" class="dialog-actions">
+      <button type="submit" value="cancel" class="btn btn-ghost" autofocus>取消</button>
+      <button id="confirm-ok-btn" type="submit" value="confirm" class="btn btn-danger">确认</button>
+    </form>
+  </dialog>
+
+  <!-- Native modal dialog for creating/editing an album -->
+  <dialog id="album-form-dialog" class="modal-dialog" aria-labelledby="album-form-title">
+    <h1 id="album-form-title" class="dialog-title">新建相册</h1>
+    <form id="album-form" class="dialog-form" novalidate>
+      <div class="field">
+        <label for="album-name-input">相册名称</label>
+        <input id="album-name-input" type="text" maxlength="120" required placeholder="输入相册名称" autofocus>
+      </div>
+      <div class="field">
+        <label for="album-desc-input">描述（可选）</label>
+        <input id="album-desc-input" type="text" maxlength="500" placeholder="记录旅行、活动或主题">
+      </div>
+      <div id="album-order-row" class="field" hidden>
+        <label for="album-order-select">照片排序</label>
+        <select id="album-order-select" class="field-select">
+          <option value="desc">最新优先</option>
+          <option value="asc">最早优先</option>
+        </select>
+      </div>
+      <label id="album-pin-row" class="dialog-checkbox-row" hidden>
+        <input id="album-pin-input" type="checkbox">
+        <span>置顶相册</span>
+      </label>
+      <p id="album-form-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" formmethod="dialog" formnovalidate class="btn btn-ghost">取消</button>
+        <button id="album-form-submit" type="submit" class="btn btn-primary">创建</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Native modal dialog for adding selected assets to one or more albums -->
+  <dialog id="add-to-album-dialog" class="modal-dialog" aria-labelledby="add-to-album-title">
+    <h1 id="add-to-album-title" class="dialog-title">添加到相册</h1>
+    <p id="add-to-album-subtitle" class="dialog-message"></p>
+    <div class="quick-album-row">
+      <input id="quick-album-name" type="text" maxlength="120" class="quick-album-input" placeholder="或输入新相册名称" aria-label="新相册名称">
+      <button id="quick-album-create-btn" type="button" class="btn btn-primary btn-sm">新建并添加</button>
+    </div>
+    <p id="add-to-album-error" class="form-error" role="alert" hidden></p>
+    <div id="add-to-album-list" class="album-picker-list"></div>
+    <div class="dialog-actions">
+      <form method="dialog">
+        <button type="submit" value="cancel" class="btn btn-ghost" autofocus>取消</button>
+      </form>
+      <button id="add-to-album-confirm-btn" type="button" class="btn btn-primary" disabled>添加到所选相册</button>
+    </div>
+  </dialog>
+
+  <!-- Native modal dialog for picking photos to add into an album -->
+  <dialog id="add-photos-dialog" class="modal-dialog modal-dialog-wide" aria-labelledby="add-photos-title">
+    <h1 id="add-photos-title" class="dialog-title">添加照片到相册</h1>
+    <p id="add-photos-error" class="form-error" role="alert" hidden></p>
+    <div id="add-photos-grid" class="photo-picker-grid"></div>
+    <div class="dialog-actions">
+      <form method="dialog">
+        <button type="submit" value="cancel" class="btn btn-ghost" autofocus>取消</button>
+      </form>
+      <button id="add-photos-confirm-btn" type="button" class="btn btn-primary" disabled>添加</button>
+    </div>
+  </dialog>
+
+  <!-- Native modal dialog for creating/editing a tag -->
+  <dialog id="tag-form-dialog" class="modal-dialog" aria-labelledby="tag-form-title">
+    <h1 id="tag-form-title" class="dialog-title">新建标签</h1>
+    <form id="tag-form" class="dialog-form" novalidate>
+      <div class="field">
+        <label for="tag-name-input">标签名称</label>
+        <input id="tag-name-input" type="text" maxlength="120" required placeholder="输入标签名称" autofocus>
+      </div>
+      <div class="field">
+        <label for="tag-color-input">颜色（可选，Hex）</label>
+        <div class="tag-color-row">
+          <input id="tag-color-input" type="text" maxlength="9" placeholder="#4250af" autocomplete="off">
+          <button id="tag-color-clear-btn" type="button" class="btn btn-ghost btn-sm">清除</button>
+        </div>
+      </div>
+      <p id="tag-form-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" formmethod="dialog" formnovalidate class="btn btn-ghost">取消</button>
+        <button id="tag-form-submit" type="submit" class="btn btn-primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Native modal dialog for tagging/untagging selected assets -->
+  <dialog id="tag-assets-dialog" class="modal-dialog" aria-labelledby="tag-assets-title">
+    <h1 id="tag-assets-title" class="dialog-title">管理标签</h1>
+    <p id="tag-assets-subtitle" class="dialog-message"></p>
+    <div class="quick-album-row">
+      <input id="quick-tag-name" type="text" maxlength="120" class="quick-album-input" placeholder="或输入新标签（如 旅游/日本）" aria-label="新标签名称">
+      <button id="quick-tag-create-btn" type="button" class="btn btn-primary btn-sm">新建并添加</button>
+    </div>
+    <p id="tag-assets-error" class="form-error" role="alert" hidden></p>
+    <div id="tag-assets-list" class="tag-picker-list"></div>
+    <div class="dialog-actions">
+      <form method="dialog">
+        <button type="submit" value="cancel" class="btn btn-ghost">取消</button>
+      </form>
+      <button id="tag-assets-save-btn" type="button" class="btn btn-primary">保存</button>
+    </div>
+  </dialog>
+
+  <!-- Native modal dialog for multi-part archive downloads -->
+  <dialog id="download-archives-dialog" class="modal-dialog" aria-labelledby="download-archives-title">
+    <h1 id="download-archives-title" class="dialog-title">打包下载</h1>
+    <p id="download-archives-subtitle" class="dialog-message"></p>
+    <div id="download-archives-list" class="archive-list"></div>
+    <form method="dialog" class="dialog-actions">
+      <button type="submit" value="cancel" class="btn btn-ghost" autofocus>关闭</button>
+    </form>
+  </dialog>
+
+  <!-- Native modal dialog for creating/editing/displaying a read-only shared link -->
+  <dialog id="share-dialog" class="modal-dialog" aria-labelledby="share-dialog-title">
+    <h1 id="share-dialog-title" class="dialog-title">创建分享链接</h1>
+    <form id="share-dialog-form" class="dialog-form" novalidate>
+      <div class="field">
+        <label for="share-desc-input">描述（可选）</label>
+        <input id="share-desc-input" type="text" maxlength="200" placeholder="例如：家庭旅行照片" autofocus>
+      </div>
+      <div class="field">
+        <label for="share-slug-input">自定义短链（可选）</label>
+        <input id="share-slug-input" type="text" maxlength="64" placeholder="留空自动生成随机链接；填写则生成 /s/短链（限字母、数字、-、_）" autocorrect="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="share-expires-input">过期时间（可选，留空永久有效）</label>
+        <input id="share-expires-input" type="datetime-local">
+      </div>
+      <div class="field">
+        <label for="share-password-input">访问密码（可选）</label>
+        <div class="password-input-wrap">
+          <input id="share-password-input" type="password" autocomplete="new-password" placeholder="可选，留空不设密码">
+          <button id="share-password-toggle" type="button" class="icon-btn password-toggle-btn" aria-pressed="false" aria-label="显示密码"></button>
+        </div>
+      </div>
+      <label id="share-clear-password-row" class="dialog-checkbox-row" hidden>
+        <input id="share-clear-password-check" type="checkbox">
+        <span>清除已有密码</span>
+      </label>
+      <label class="dialog-checkbox-row">
+        <input id="share-allow-download-check" type="checkbox" checked>
+        <span>允许访客下载原图与打包 ZIP</span>
+      </label>
+      <label class="dialog-checkbox-row">
+        <input id="share-show-metadata-check" type="checkbox" checked>
+        <span>向访客显示拍摄参数与 EXIF 信息</span>
+      </label>
+      <p id="share-dialog-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="share-dialog-cancel" type="button" class="btn btn-ghost">取消</button>
+        <button id="share-dialog-submit" type="submit" class="btn btn-primary">创建分享链接</button>
+      </div>
+    </form>
+    <div id="share-dialog-result" class="share-dialog-result" hidden></div>
+    <form method="dialog" class="dialog-actions share-dialog-close-row">
+      <button type="submit" value="close" class="btn btn-ghost">关闭</button>
+    </form>
+  </dialog>
+
+  <!-- Native modal dialog for one-time API key secret display -->
+  <dialog id="api-key-secret-dialog" class="modal-dialog" aria-labelledby="api-key-secret-title">
+    <h1 id="api-key-secret-title" class="dialog-title">API 密钥已创建</h1>
+    <p id="api-key-secret-desc" class="dialog-message">请立即复制并妥善保存此密钥，关闭窗口后将无法再次查看。</p>
+    <div class="field">
+      <label for="api-key-secret-value">密钥内容</label>
+      <div class="secret-copy-row">
+        <input id="api-key-secret-value" type="text" readonly class="secret-copy-input" spellcheck="false" autocomplete="off">
+        <span class="copy">
+          <button id="api-key-secret-copy-btn" type="button" class="btn btn-primary btn-sm copy-button" aria-label="复制 API 密钥">复制</button>
+          <span id="api-key-secret-copy-tip" class="copy-tip" role="status"></span>
+        </span>
+      </div>
+    </div>
+    <form method="dialog" class="dialog-actions">
+      <button type="submit" value="close" class="btn btn-ghost" autofocus>我已保存，关闭</button>
+    </form>
+  </dialog>
+
+  <div id="upload-dropzone" class="upload-dropzone" aria-hidden="true" hidden>
+    <div class="upload-dropzone-card">
+      <div class="upload-dropzone-icon" data-icon="upload"></div>
+      <div class="upload-dropzone-title">松开鼠标上传照片或视频</div>
+      <div class="upload-dropzone-sub">自动查重，同批同名实况照片将自动配对</div>
+    </div>
+  </div>
+
+  <aside id="upload-panel" class="upload-panel" hidden></aside>
+
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/web-assets/app.js"></script>
+</body>
+</html>

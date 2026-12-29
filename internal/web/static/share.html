@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <title>分享 · LumaJar</title>
+  <link rel="icon" type="image/svg+xml" href="/web-assets/favicon.svg">
+  <link rel="stylesheet" href="/web-assets/app.css">
+</head>
+<body class="share-body">
+  <div id="share-boot" class="boot-view" aria-live="polite">
+    <div class="boot-spinner" aria-hidden="true"></div>
+    <span class="sr-only">正在加载分享内容…</span>
+  </div>
+
+  <!-- Password unlock view -->
+  <main id="share-password-view" class="login-view" hidden>
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="/web-assets/favicon.svg" alt="" width="44" height="44" class="brand-logo">
+        <div>
+          <h1 class="login-title">需要访问密码</h1>
+          <p class="login-subtitle">此分享链接已受密码保护</p>
+        </div>
+      </div>
+
+      <form id="share-password-form" class="login-form" novalidate>
+        <div class="field">
+          <label for="share-unlock-input">访问密码</label>
+          <div class="password-input-wrap">
+            <input id="share-unlock-input" name="password" type="password" autocomplete="current-password" required placeholder="输入访问密码" autofocus enterkeyhint="done">
+            <button id="share-unlock-toggle" type="button" class="icon-btn password-toggle-btn" aria-pressed="false" aria-label="显示密码"></button>
+          </div>
+        </div>
+        <p id="share-unlock-error" class="form-error" role="alert" hidden></p>
+        <button id="share-unlock-submit" type="submit" class="btn btn-primary btn-block">解锁查看</button>
+      </form>
+    </div>
+    <button type="button" class="theme-toggle login-theme-toggle" data-theme-toggle aria-label="切换深浅主题"></button>
+  </main>
+
+  <!-- Invalid / expired view -->
+  <main id="share-error-view" class="login-view" hidden>
+    <div class="login-card share-error-card">
+      <h1 id="share-error-title" class="login-title">分享链接不可用</h1>
+      <p id="share-error-message" class="login-subtitle">此链接不存在、已过期或已被吊销。</p>
+    </div>
+  </main>
+
+  <!-- Public read-only shared content view -->
+  <div id="share-content-view" class="share-shell" hidden>
+    <header class="share-topbar">
+      <div class="share-topbar-left">
+        <img src="/web-assets/favicon.svg" alt="" width="28" height="28" class="brand-logo">
+        <div>
+          <h1 id="share-title" class="share-title">分享</h1>
+          <p id="share-subtitle" class="share-subtitle"></p>
+        </div>
+      </div>
+      <div class="share-topbar-right">
+        <button id="share-download-all-btn" type="button" class="btn btn-primary btn-sm" hidden>打包下载</button>
+        <button type="button" class="icon-btn theme-toggle" data-theme-toggle aria-label="切换深浅主题"></button>
+      </div>
+    </header>
+
+    <main class="share-main">
+      <div id="share-grid-root" class="share-grid-root"></div>
+    </main>
+  </div>
+
+  <div id="viewer-root" class="viewer-root" hidden></div>
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/web-assets/share.js"></script>
+</body>
+</html>

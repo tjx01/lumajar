@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Fetch upstream OpenAPI baseline (v4.0.1)
+        run: |
+          curl -fsSL -o /tmp/immich-openapi-specs.json \
+            https://raw.githubusercontent.com/immich-app/immich/v4.0.1/open-api/immich-openapi-specs.json
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test (without OpenAPI spec)
+        run: go test ./...
+
+      - name: Test (with OpenAPI contract validation)
+        env:
+          LUMAJAR_OPENAPI_SPEC: /tmp/immich-openapi-specs.json
+        run: go test ./...
+
+  cross-build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+            ext: .exe
+          - goos: linux
+            goarch: amd64
+            ext: ""
+          - goos: linux
+            goarch: arm64
+            ext: ""
+          - goos: darwin
+            goarch: arm64
+            ext: ""
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -trimpath -ldflags "-s -w" -o "lumajar-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}" ./cmd/lumajar

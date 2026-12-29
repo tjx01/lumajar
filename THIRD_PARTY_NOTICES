@@ -1,0 +1,16 @@
+Third-Party Notices
+===================
+
+GeoNames Geographical Database
+------------------------------
+
+The embedded offline place index (`internal/geo/places.tsv.gz`) is derived from
+the GeoNames geographical database dumps (`cities5000.zip`, `admin1CodesASCII.txt`,
+and `countryInfo.txt`).
+
+- Source: https://www.geonames.org/ (https://download.geonames.org/export/dump/)
+- License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+- Modifications: Combined into a compact, population-sorted, gzip-compressed TSV
+  containing standard place name, admin1 state/province name, country name,
+  coordinates rounded to 4 decimal places, and population.

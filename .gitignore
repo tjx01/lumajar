@@ -1,0 +1,19 @@
+# 运行时产物与生产配置（严禁入库）
+*.exe
+config.json
+data/
+logs/
+bin/
+*.db
+*.db-shm
+*.db-wal
+.deploy-backup-*/
+
+# 上游 AGPL 规范文件仅留本地契约对照，不入库
+docs/upstream/immich-openapi-specs.json
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

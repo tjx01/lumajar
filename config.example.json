@@ -1,0 +1,32 @@
+{
+  "listen": ":2283",
+  "data_dir": "data",
+  "storage_dir": "library",
+  "external_libraries": [],
+  "external_domain": "",
+  "ffmpeg_path": "",
+  "server_version": "4.0.1",
+  "server_prerelease": null,
+  "server_feature_level": 1,
+  "capture_unknown_api": true,
+  "trash_days": 30,
+  "download_archive_max_bytes": 4294967296,
+  "trusted_proxies": [
+    "127.0.0.1",
+    "::1"
+  ],
+  "map": {
+    "enabled": false,
+    "light_style": "",
+    "dark_style": "",
+    "tile_url": ""
+  },
+  "reverse_geocoding": {
+    "enabled": true
+  },
+  "passkey": {
+    "enabled": false,
+    "domain": "",
+    "additional_domains": []
+  }
+}
