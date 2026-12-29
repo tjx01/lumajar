@@ -260,11 +260,25 @@ func TestWebE2EModalCancelsZeroMutationsAndKeyboardShortcuts(t *testing.T) {
 	}
 	assertDialogOpen("share-dialog", false)
 
+	waitDialogLoaded := func(containerSel string) {
+		t.Helper()
+		if err := WaitUntil(b.Ctx, 5*time.Second, containerSel+" loaded", func() (bool, error) {
+			return chromedp.Run(b.Ctx, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
+				const el = document.querySelector(%q);
+				if (!el) return false;
+				return !el.textContent.includes('正在加载');
+			})()`, containerSel)))
+		}); err != nil {
+			t.Fatalf("wait %s loaded: %v", containerSel, err)
+		}
+	}
+
 	// 1b. Add-to-album dialog cancel.
 	if err := chromedp.Do(b.Ctx, chromedp.Click(chromedp.CSS(`#selection-add-album-btn`))); err != nil {
 		t.Fatalf("open add-to-album dialog: %v", err)
 	}
 	assertDialogOpen("add-to-album-dialog", true)
+	waitDialogLoaded("#add-to-album-list")
 	if err := chromedp.Do(b.Ctx, chromedp.Click(chromedp.CSS(`#add-to-album-dialog button[value="cancel"]`))); err != nil {
 		t.Fatalf("cancel add-to-album dialog: %v", err)
 	}
@@ -275,6 +289,7 @@ func TestWebE2EModalCancelsZeroMutationsAndKeyboardShortcuts(t *testing.T) {
 		t.Fatalf("open tag-assets dialog: %v", err)
 	}
 	assertDialogOpen("tag-assets-dialog", true)
+	waitDialogLoaded("#tag-assets-list")
 	if err := chromedp.Do(b.Ctx, chromedp.Click(chromedp.CSS(`#tag-assets-dialog button[value="cancel"]`))); err != nil {
 		t.Fatalf("cancel tag-assets dialog: %v", err)
 	}
@@ -335,6 +350,8 @@ func TestWebE2EModalCancelsZeroMutationsAndKeyboardShortcuts(t *testing.T) {
 		t.Fatalf("open add-photos dialog: %v", err)
 	}
 	assertDialogOpen("add-photos-dialog", true)
+	// Wait for async photo picker grid to populate so dialog height settles before clicking cancel.
+	waitDialogLoaded("#add-photos-grid")
 	if err := chromedp.Do(b.Ctx, chromedp.Click(chromedp.CSS(`#add-photos-dialog button[value="cancel"]`))); err != nil {
 		t.Fatalf("cancel add-photos dialog: %v", err)
 	}

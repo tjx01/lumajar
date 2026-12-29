@@ -59,11 +59,34 @@ func TestWebE2ELockedFolderClosure(t *testing.T) {
 		t.Fatalf("wait for 2 tiles: %v", err)
 	}
 
+	selectTileAndClickAction := func(tileCheckSel, actionBtnSel string) {
+		t.Helper()
+		if err := chromedp.Do(browser.Ctx,
+			chromedp.WaitVisible(chromedp.CSS(`#select-mode-btn`)),
+			chromedp.Click(chromedp.CSS(`#select-mode-btn`)),
+			chromedp.WaitVisible(chromedp.CSS(`#topbar-selection`)),
+			chromedp.Click(chromedp.CSS(tileCheckSel)),
+		); err != nil {
+			t.Fatalf("enter select mode and click %s: %v", tileCheckSel, err)
+		}
+		if err := WaitUntil(browser.Ctx, 5*time.Second, actionBtnSel+" enabled", func() (bool, error) {
+			return chromedp.Run(browser.Ctx, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
+				const btn = document.querySelector(%q);
+				if (!btn || btn.hidden || btn.disabled) return false;
+				btn.scrollIntoView({ block: 'nearest', inline: 'center' });
+				return true;
+			})()`, actionBtnSel)))
+		}); err != nil {
+			t.Fatalf("wait %s enabled: %v", actionBtnSel, err)
+		}
+		if err := chromedp.Do(browser.Ctx, chromedp.Click(chromedp.CSS(actionBtnSel))); err != nil {
+			t.Fatalf("click %s: %v", actionBtnSel, err)
+		}
+	}
+
 	// 1. Attempt to move a1 to locked folder without PIN -> prompts redirect to /locked.
+	selectTileAndClickAction(fmt.Sprintf(`#timeline-photos-root .asset-tile[data-asset-id="%s"] .tile-check-btn`, a1), `#selection-lock-btn`)
 	if err := chromedp.Do(browser.Ctx,
-		chromedp.Click(chromedp.CSS(`#select-mode-btn`)),
-		chromedp.Click(chromedp.CSS(fmt.Sprintf(`#timeline-photos-root .asset-tile[data-asset-id="%s"] .tile-check-btn`, a1))),
-		chromedp.Click(chromedp.CSS(`#selection-lock-btn`)),
 		chromedp.WaitVisible(chromedp.CSS(`#confirm-dialog[open]`)),
 		chromedp.Click(chromedp.CSS(`#confirm-ok-btn`)),
 		chromedp.WaitVisible(chromedp.CSS(`#locked-setup-form`)),
@@ -95,20 +118,22 @@ func TestWebE2ELockedFolderClosure(t *testing.T) {
 		t.Fatalf("wait tiles after return: %v", err)
 	}
 
-	if err := chromedp.Do(browser.Ctx,
-		chromedp.Click(chromedp.CSS(`#select-mode-btn`)),
-		chromedp.Click(chromedp.CSS(fmt.Sprintf(`#timeline-photos-root .asset-tile[data-asset-id="%s"] .tile-check-btn`, a1))),
-		chromedp.Click(chromedp.CSS(`#selection-lock-btn`)),
-	); err != nil {
-		t.Fatalf("lock a1 via multi-select failed: %v", err)
-	}
+	selectTileAndClickAction(fmt.Sprintf(`#timeline-photos-root .asset-tile[data-asset-id="%s"] .tile-check-btn`, a1), `#selection-lock-btn`)
 	if err := WaitUntil(browser.Ctx, 10*time.Second, "a1 removed from /photos", func() (bool, error) {
 		return chromedp.Run(browser.Ctx, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
 			const tiles = Array.from(document.querySelectorAll('#timeline-photos-root .asset-tile'));
 			return tiles.length === 1 && tiles[0].dataset.assetId === %q;
 		})()`, a2)))
 	}); err != nil {
-		t.Fatalf("a1 did not disappear from /photos: %v", err)
+		diag, _ := chromedp.Run(browser.Ctx, chromedp.Evaluate[string](`JSON.stringify({
+			loc: location.pathname,
+			tiles: Array.from(document.querySelectorAll('#timeline-photos-root .asset-tile')).map(e => e.dataset.assetId),
+			selCount: document.getElementById('selection-count')?.textContent || '',
+			lockDisabled: document.getElementById('selection-lock-btn')?.disabled,
+			confirmOpen: Boolean(document.getElementById('confirm-dialog')?.open),
+			toasts: document.getElementById('toast-region')?.textContent || ''
+		})`))
+		t.Fatalf("a1 did not disappear from /photos (%s): %v", diag, err)
 	}
 
 	// Lock a2 via lightbox.
@@ -164,13 +189,7 @@ func TestWebE2ELockedFolderClosure(t *testing.T) {
 	}
 
 	// Remove a1 from locked folder -> 1 locked tile remains (a2).
-	if err := chromedp.Do(browser.Ctx,
-		chromedp.Click(chromedp.CSS(`#select-mode-btn`)),
-		chromedp.Click(chromedp.CSS(fmt.Sprintf(`#timeline-locked-root .asset-tile[data-asset-id="%s"] .tile-check-btn`, a1))),
-		chromedp.Click(chromedp.CSS(`#selection-unlock-btn`)),
-	); err != nil {
-		t.Fatalf("remove a1 from locked folder failed: %v", err)
-	}
+	selectTileAndClickAction(fmt.Sprintf(`#timeline-locked-root .asset-tile[data-asset-id="%s"] .tile-check-btn`, a1), `#selection-unlock-btn`)
 	if err := WaitUntil(browser.Ctx, 10*time.Second, "only a2 remains in locked folder", func() (bool, error) {
 		return chromedp.Run(browser.Ctx, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
 			const tiles = Array.from(document.querySelectorAll('#timeline-locked-root .asset-tile'));

@@ -45,9 +45,13 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Verify headless Chrome and fetch OpenAPI baseline (v4.0.1)
+      - name: Verify headless Chrome, ffmpeg, and fetch OpenAPI baseline (v4.0.1)
         run: |
           google-chrome --version
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
           curl -fsSL -o /tmp/immich-openapi-specs.json \
             https://raw.githubusercontent.com/immich-app/immich/v4.0.1/open-api/immich-openapi-specs.json
 
