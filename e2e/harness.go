@@ -153,7 +153,8 @@ func NewTestEnv(t *testing.T, opts TestEnvOptions) *TestEnv {
 		if code == 0 {
 			code = http.StatusOK
 		}
-		if code >= 500 {
+		if code >= 500 && !errors.Is(r.Context().Err(), context.Canceled) {
+			// Ignore 5xx written after client-initiated abort (context.Canceled); keep real 5xx and timeouts.
 			env.record5xx(fmt.Sprintf("%s %s -> %d", r.Method, r.URL.RequestURI(), code))
 		}
 		switch r.Method {

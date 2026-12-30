@@ -230,7 +230,7 @@ export class TimelineView {
 
   setAlbum(albumId, order = 'desc') {
     const nextOrder = order === 'asc' ? 'asc' : 'desc';
-    if (this.#albumId === albumId && this.#order === nextOrder && this.#loaded && !this.#dirty) {
+    if (this.#albumId === albumId && this.#order === nextOrder && (this.#loaded || this.#loading) && !this.#dirty) {
       return;
     }
     this.#albumId = albumId;
@@ -243,7 +243,7 @@ export class TimelineView {
   }
 
   setTag(tagId) {
-    if (this.#tagId === tagId && this.#loaded && !this.#dirty) {
+    if (this.#tagId === tagId && (this.#loaded || this.#loading) && !this.#dirty) {
       return;
     }
     this.#tagId = tagId;
