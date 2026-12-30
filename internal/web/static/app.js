@@ -1055,9 +1055,11 @@ function setupDrawer() {
 
   async function openDrawer() {
     if (!MOBILE_QUERY.matches || drawerOpen) return;
+    // matchMedia change events defer to the next frame, so a click can arrive before syncMode runs.
+    syncMode();
+    drawer.showPopover();
     drawerOpen = true;
     drawerOpening = true;
-    drawer.showPopover();
     els.mainColumn.inert = true;
     drawer.setAttribute('aria-modal', 'true');
     els.drawerOpenBtn.setAttribute('aria-expanded', 'true');
@@ -1065,13 +1067,22 @@ function setupDrawer() {
     if (!CSS.supports('scroll-initial-target', 'nearest')) {
       scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'instant' });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (!drawerOpen || !MOBILE_QUERY.matches) return;
     }
-    drawerOpening = false;
     scroller.scrollTo({ left: 0, behavior: 'auto' });
   }
 
   function closeDrawer() {
-    if (!MOBILE_QUERY.matches || !drawerOpen) return;
+    if (!drawerOpen) return;
+    if (!MOBILE_QUERY.matches) {
+      syncMode();
+      return;
+    }
+    if (drawerOpening && sheet.getBoundingClientRect().right <= 1) {
+      forceCloseDrawer();
+      return;
+    }
+    drawerOpening = false;
     scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'auto' });
   }
 
@@ -1092,10 +1103,14 @@ function setupDrawer() {
 
   const observer = new IntersectionObserver(
     (entries) => {
-      if (!MOBILE_QUERY.matches || !drawerOpen || drawerOpening) return;
+      if (!MOBILE_QUERY.matches || !drawerOpen) return;
       const entry = entries.at(-1);
       const visibleThreshold = 1 / Math.max(1, window.innerWidth);
-      if (entry.intersectionRatio < visibleThreshold) {
+      if (entry.intersectionRatio >= visibleThreshold) {
+        drawerOpening = false;
+        return;
+      }
+      if (!drawerOpening) {
         forceCloseDrawer();
       }
     },
