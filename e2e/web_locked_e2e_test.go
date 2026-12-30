@@ -65,9 +65,25 @@ func TestWebE2ELockedFolderClosure(t *testing.T) {
 			chromedp.WaitVisible(chromedp.CSS(`#select-mode-btn`)),
 			chromedp.Click(chromedp.CSS(`#select-mode-btn`)),
 			chromedp.WaitVisible(chromedp.CSS(`#topbar-selection`)),
-			chromedp.Click(chromedp.CSS(tileCheckSel)),
 		); err != nil {
-			t.Fatalf("enter select mode and click %s: %v", tileCheckSel, err)
+			t.Fatalf("enter select mode: %v", err)
+		}
+		// Ensure content-visibility: auto has finished laying out and painting the checkbox before clicking.
+		if err := WaitUntil(browser.Ctx, 5*time.Second, tileCheckSel+" hit-testable", func() (bool, error) {
+			return chromedp.Run(browser.Ctx, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
+				const el = document.querySelector(%q);
+				if (!el) return false;
+				el.scrollIntoView({ block: 'nearest', inline: 'center' });
+				const r = el.getBoundingClientRect();
+				if (r.width <= 0 || r.height <= 0) return false;
+				const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+				return Boolean(hit && (hit === el || el.contains(hit)));
+			})()`, tileCheckSel)))
+		}); err != nil {
+			t.Fatalf("wait %s hit-testable: %v", tileCheckSel, err)
+		}
+		if err := chromedp.Do(browser.Ctx, chromedp.Click(chromedp.CSS(tileCheckSel))); err != nil {
+			t.Fatalf("click %s: %v", tileCheckSel, err)
 		}
 		if err := WaitUntil(browser.Ctx, 5*time.Second, actionBtnSel+" enabled", func() (bool, error) {
 			return chromedp.Run(browser.Ctx, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
@@ -77,7 +93,14 @@ func TestWebE2ELockedFolderClosure(t *testing.T) {
 				return true;
 			})()`, actionBtnSel)))
 		}); err != nil {
-			t.Fatalf("wait %s enabled: %v", actionBtnSel, err)
+			diag, _ := chromedp.Run(browser.Ctx, chromedp.Evaluate[string](fmt.Sprintf(`JSON.stringify({
+				loc: location.pathname,
+				selCount: document.getElementById('selection-count')?.textContent || '',
+				tilePressed: document.querySelector(%q)?.getAttribute('aria-pressed') ?? null,
+				actionDisabled: document.querySelector(%q)?.disabled ?? null,
+				actionHidden: document.querySelector(%q)?.hidden ?? null
+			})`, tileCheckSel, actionBtnSel, actionBtnSel)))
+			t.Fatalf("wait %s enabled (%s): %v", actionBtnSel, diag, err)
 		}
 		if err := chromedp.Do(browser.Ctx, chromedp.Click(chromedp.CSS(actionBtnSel))); err != nil {
 			t.Fatalf("click %s: %v", actionBtnSel, err)
