@@ -322,6 +322,149 @@ func TestFFmpegFallbackAndRetry(t *testing.T) {
 	}
 }
 
+func TestFFmpegVideoFiltergraphConflictFallback(t *testing.T) {
+	hasArg := func(args []string, target string) bool {
+		for _, arg := range args {
+			if arg == target {
+				return true
+			}
+		}
+		return false
+	}
+	writeJPEG := func(path string, w, h int) error {
+		var buf bytes.Buffer
+		_ = jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h)), nil)
+		return os.WriteFile(path, buf.Bytes(), 0o644)
+	}
+
+	t.Run("first_call_conflict_skips_vf_retry", func(t *testing.T) {
+		dir := t.TempDir()
+		orig := filepath.Join(dir, "IMG_1237.MOV")
+		_ = os.WriteFile(orig, []byte("fake-heic-grid"), 0o644)
+
+		var calls [][]string
+		proc := NewProcessor(nil, ProcessorOptions{
+			Workers:    1,
+			FFmpegPath: "mock-ffmpeg",
+			ThumbsDir:  filepath.Join(dir, "thumbs"),
+			FFmpegRunner: func(ctx context.Context, bin string, args ...string) error {
+				calls = append(calls, append([]string{bin}, args...))
+				if len(calls) == 1 {
+					return errors.New("exit status 234: Simple and complex filtering cannot be used together for the same stream")
+				}
+				return writeJPEG(args[len(args)-1], 1800, 1200)
+			},
+		})
+		defer proc.Close()
+
+		thumbAbs := filepath.Join(dir, "thumbs", "t.jpg")
+		previewAbs := filepath.Join(dir, "thumbs", "p.jpg")
+		_ = os.MkdirAll(filepath.Dir(thumbAbs), 0o755)
+		w, h, err := proc.generateWithFFmpeg("VIDEO", orig, thumbAbs, previewAbs)
+		if err != nil {
+			t.Fatalf("expected two-step fallback to succeed, got: %v", err)
+		}
+		if len(calls) != 2 {
+			t.Fatalf("expected 2 ffmpeg calls (seek -vf, two-step no -vf), got %d: %v", len(calls), calls)
+		}
+		if !hasArg(calls[0], "-ss") || !hasArg(calls[0], "-vf") {
+			t.Fatalf("expected first call to include -ss and -vf, got %v", calls[0])
+		}
+		if hasArg(calls[1], "-vf") || hasArg(calls[1], "-ss") {
+			t.Fatalf("expected fallback call without -vf or -ss, got %v", calls[1])
+		}
+		if w != 1800 || h != 1200 {
+			t.Fatalf("expected 1800x1200 dims, got %dx%d", w, h)
+		}
+		pf, err := os.Open(previewAbs)
+		if err != nil {
+			t.Fatalf("open preview: %v", err)
+		}
+		defer pf.Close()
+		if cfg, _, err := image.DecodeConfig(pf); err != nil || cfg.Width != 1440 || cfg.Height != 960 {
+			t.Fatalf("unexpected preview config: %+v err=%v", cfg, err)
+		}
+		tf, err := os.Open(thumbAbs)
+		if err != nil {
+			t.Fatalf("open thumb: %v", err)
+		}
+		defer tf.Close()
+		if cfg, _, err := image.DecodeConfig(tf); err != nil || cfg.Width != 375 || cfg.Height != 250 {
+			t.Fatalf("unexpected thumb config: %+v err=%v", cfg, err)
+		}
+	})
+
+	t.Run("retry_conflict_falls_back_to_two_step", func(t *testing.T) {
+		dir := t.TempDir()
+		orig := filepath.Join(dir, "IMG_1238.MOV")
+		_ = os.WriteFile(orig, []byte("fake-heic-grid"), 0o644)
+
+		var calls [][]string
+		proc := NewProcessor(nil, ProcessorOptions{
+			Workers:    1,
+			FFmpegPath: "mock-ffmpeg",
+			ThumbsDir:  filepath.Join(dir, "thumbs"),
+			FFmpegRunner: func(ctx context.Context, bin string, args ...string) error {
+				calls = append(calls, append([]string{bin}, args...))
+				switch len(calls) {
+				case 1:
+					return errors.New("seek past EOF")
+				case 2:
+					return errors.New("Simple and complex filtering cannot be used together for the same stream")
+				default:
+					return writeJPEG(args[len(args)-1], 1800, 1200)
+				}
+			},
+		})
+		defer proc.Close()
+
+		thumbAbs := filepath.Join(dir, "thumbs", "t.jpg")
+		previewAbs := filepath.Join(dir, "thumbs", "p.jpg")
+		_ = os.MkdirAll(filepath.Dir(thumbAbs), 0o755)
+		w, h, err := proc.generateWithFFmpeg("VIDEO", orig, thumbAbs, previewAbs)
+		if err != nil {
+			t.Fatalf("expected two-step fallback after retry conflict to succeed, got: %v", err)
+		}
+		if len(calls) != 3 {
+			t.Fatalf("expected 3 ffmpeg calls (seek -vf, t=0 -vf, two-step no -vf), got %d: %v", len(calls), calls)
+		}
+		if hasArg(calls[2], "-vf") || hasArg(calls[2], "-ss") {
+			t.Fatalf("expected fallback call without -vf or -ss, got %v", calls[2])
+		}
+		if w != 1800 || h != 1200 {
+			t.Fatalf("expected 1800x1200 dims, got %dx%d", w, h)
+		}
+	})
+
+	t.Run("normal_errors_do_not_fallback", func(t *testing.T) {
+		dir := t.TempDir()
+		orig := filepath.Join(dir, "corrupt.mov")
+		_ = os.WriteFile(orig, []byte("bad"), 0o644)
+
+		var calls [][]string
+		proc := NewProcessor(nil, ProcessorOptions{
+			Workers:    1,
+			FFmpegPath: "mock-ffmpeg",
+			ThumbsDir:  filepath.Join(dir, "thumbs"),
+			FFmpegRunner: func(ctx context.Context, bin string, args ...string) error {
+				calls = append(calls, append([]string{bin}, args...))
+				return errors.New("moov atom not found")
+			},
+		})
+		defer proc.Close()
+
+		thumbAbs := filepath.Join(dir, "thumbs", "t.jpg")
+		previewAbs := filepath.Join(dir, "thumbs", "p.jpg")
+		_ = os.MkdirAll(filepath.Dir(thumbAbs), 0o755)
+		if _, _, err := proc.generateWithFFmpeg("VIDEO", orig, thumbAbs, previewAbs); err == nil {
+			t.Fatal("expected error for corrupt video")
+		}
+		if len(calls) != 2 {
+			t.Fatalf("expected 2 ffmpeg calls without two-step fallback, got %d: %v", len(calls), calls)
+		}
+	})
+}
+
 func TestFFmpegImageTwoStep(t *testing.T) {
 	for _, filename := range []string{"IMG_0001.HEIC", "tiled.avif", "photo.jxl"} {
 		t.Run(filename, func(t *testing.T) {

@@ -665,6 +665,23 @@ func commitTempFile(tmpPath, destAbs string, destAbsentBefore bool) error {
 	return nil
 }
 
+func isFiltergraphConflict(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "simple and complex filtering cannot be used together")
+}
+
+func (p *Processor) generateTwoStepWithFFmpeg(ctx context.Context, origPath, thumbAbs, previewAbs string) (int, int, error) {
+	// ffmpeg 9.1 decodes tiled images (e.g. HEIC/AVIF) via a complex filtergraph that rejects a simultaneous -vf scale.
+	decodedTmp, err := tempSiblingPath(previewAbs, ".decoded.*.jpg")
+	if err != nil {
+		return 0, 0, err
+	}
+	defer os.Remove(decodedTmp)
+	if err := p.ffmpegRunner(ctx, p.ffmpegPath, "-y", "-v", "error", "-i", origPath, "-frames:v", "1", "-q:v", "4", decodedTmp); err != nil {
+		return 0, 0, err
+	}
+	return generateNativeThumbnails(decodedTmp, thumbAbs, previewAbs, 1)
+}
+
 func (p *Processor) generateWithFFmpeg(assetType, origPath, thumbAbs, previewAbs string) (w, h int, retErr error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -675,16 +692,7 @@ func (p *Processor) generateWithFFmpeg(assetType, origPath, thumbAbs, previewAbs
 	thumbAbsent := fileAbsentBefore(thumbAbs)
 
 	if assetType == "IMAGE" {
-		// ffmpeg 9.1 decodes tiled images (e.g. HEIC/AVIF) via a complex filtergraph that rejects a simultaneous -vf scale.
-		decodedTmp, err := tempSiblingPath(previewAbs, ".decoded.*.jpg")
-		if err != nil {
-			return 0, 0, err
-		}
-		defer os.Remove(decodedTmp)
-		if err := p.ffmpegRunner(ctx, p.ffmpegPath, "-y", "-v", "error", "-i", origPath, "-frames:v", "1", "-q:v", "4", decodedTmp); err != nil {
-			return 0, 0, err
-		}
-		return generateNativeThumbnails(decodedTmp, thumbAbs, previewAbs, 1)
+		return p.generateTwoStepWithFFmpeg(ctx, origPath, thumbAbs, previewAbs)
 	}
 
 	// Render into per-call temp files so concurrent workers processing the same asset never collide.
@@ -707,14 +715,21 @@ func (p *Processor) generateWithFFmpeg(assetType, origPath, thumbAbs, previewAbs
 		previewTmp,
 	)
 	if err := p.ffmpegRunner(ctx, p.ffmpegPath, previewArgs...); err != nil {
-		// Retry videos at t=0 for clips shorter than 1 second.
-		if assetType == "VIDEO" {
-			retryArgs := append([]string{"-y", "-v", "error"}, previewArgs[5:]...)
-			if err2 := p.ffmpegRunner(ctx, p.ffmpegPath, retryArgs...); err2 != nil {
-				return 0, 0, err2
-			}
-		} else {
+		if assetType != "VIDEO" {
 			return 0, 0, err
+		}
+		// Tiled HEIC images misnamed with a video extension trigger a complex filtergraph conflict;
+		// skip the -vf t=0 retry and decode without -vf directly.
+		if isFiltergraphConflict(err) {
+			return p.generateTwoStepWithFFmpeg(ctx, origPath, thumbAbs, previewAbs)
+		}
+		// Retry videos at t=0 for clips shorter than 1 second.
+		retryArgs := append([]string{"-y", "-v", "error"}, previewArgs[5:]...)
+		if err2 := p.ffmpegRunner(ctx, p.ffmpegPath, retryArgs...); err2 != nil {
+			if isFiltergraphConflict(err2) {
+				return p.generateTwoStepWithFFmpeg(ctx, origPath, thumbAbs, previewAbs)
+			}
+			return 0, 0, err2
 		}
 	}
 
